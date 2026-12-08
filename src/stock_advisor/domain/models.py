@@ -1,6 +1,6 @@
 """Domain types shared by every layer."""
 
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -10,6 +10,7 @@ class Action(StrEnum):
     BUY = "Buy"
     HOLD = "Hold"
     TAKE_PARTIAL_PROFITS = "Take partial profits"
+    REDUCE = "Reduce"  # sell part of a position that is not gaining; only bad news leads here
     SELL = "Sell"
     NO_RECOMMENDATION = "No recommendation"
 
@@ -51,7 +52,42 @@ class PriceHistory(BaseModel):
 
 class Headline(BaseModel):
     title: str
-    negative: bool = False  # demo data only, until sentiment scoring exists
+    url: str = ""
+    source: str = ""
+    published: date | None = None
+    negative: bool = False  # set by demo data only
+
+
+class NewsItem(BaseModel):
+    """A headline with the model's reading of it."""
+
+    id: int = 0
+    ticker: str
+    title: str
+    url: str = ""
+    source: str = ""
+    published: date | None = None
+    model: str  # which model scored it
+    relevant: bool | None = None  # None: not scored
+    score: float | None = None  # -1 (bad) to 1 (good)
+    reason: str = ""
+
+
+class Fundamentals(BaseModel):
+    pe: float | None = None
+    target_price: float | None = None
+
+
+class Decision(BaseModel):
+    """One checked proposal from the model, kept for audit."""
+
+    at: datetime
+    model: str
+    ticker: str
+    proposed: str
+    final: str
+    accepted: bool
+    reasons: list[str] = []
 
 
 class Position(BaseModel):
@@ -76,7 +112,9 @@ class PortfolioView(BaseModel):
 class Evidence(BaseModel):
     id: str
     label: str
-    value: str
+    value: str  # shown to the user
+    shared: str = ""  # what the model is told; never prices or money
+    url: str = ""
 
 
 class Recommendation(BaseModel):
@@ -87,9 +125,13 @@ class Recommendation(BaseModel):
     rule: str
     explanation: str
     evidence: list[Evidence]
+    gaining: bool = False  # above average cost, which decides what bad news may change it to
+    refused: str = ""  # an action the model proposed and the safety check turned down
 
 
 class Reply(BaseModel):
     text: str
     recommendations: list[Recommendation] = []
     warnings: list[str] = []
+    commentary: bool = False  # free text from the model, not a checked recommendation
+    usage: str = ""

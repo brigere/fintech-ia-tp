@@ -39,9 +39,8 @@ DEMO_LOTS = [
 
 
 class DemoControls:
-    scenarios = SCENARIOS
-
-    def __init__(self) -> None:
+    def __init__(self, scenarios: list[str] = SCENARIOS) -> None:
+        self.scenarios = scenarios
         self.scenario = "Normal"
 
     def check_agent(self) -> None:

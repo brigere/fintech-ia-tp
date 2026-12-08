@@ -6,10 +6,17 @@ dependencies = [
     "streamlit>=1.48",
     "pydantic>=2",
     "yfinance>=1.8.0",
+    "openai>=3.66.0",
+    "python-dotenv>=1.2.4",
+    "anthropic>=2.18.0",
 ]
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest",
+    "ruff",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -21,3 +28,6 @@ packages = ["src/stock_advisor"]
 [tool.ruff]
 line-length = 100
 extend-exclude = ["spikes"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

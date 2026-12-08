@@ -7,8 +7,8 @@ Details in `tasks/plan.md`.
 
 ## Phase 0: Spikes
 - [x] 1. DeepSeek tool-calling spike
-- [ ] 2. Data source spike (yfinance done, Finnhub needs a key)
-- [ ] Checkpoint 0: go or no-go
+- [x] 2. Data source spike (yfinance chosen; Finnhub skipped)
+- [x] Checkpoint 0: go or no-go
 
 ## Phase 1: Portfolio without AI
 - [x] 2a. Domain and application layers
@@ -19,16 +19,16 @@ Details in `tasks/plan.md`.
 - [ ] Checkpoint 1: human review
 
 ## Phase 2: Agent
-- [ ] 6a. LLM provider port and first adapter
-- [ ] 6b. Chat about the portfolio
-- [ ] 7. Guarded recommendations with evidence
-- [ ] 8. News and sentiment
-- [ ] 8a. Second LLM provider (Anthropic)
-- [ ] Checkpoint 2: human review
+- [x] 6a. LLM provider port and first adapter
+- [x] 6b. Chat about the portfolio
+- [x] 7. Guarded recommendations with evidence
+- [x] 8. News and sentiment
+- [x] 8a. Second LLM provider (Anthropic)
+- [x] Checkpoint 2: human review
 
 ## Phase 3: Show and prove it
-- [ ] 9. Evidence panel
-- [ ] 10. Failure handling and demo data
-- [ ] 11. Evaluation set
-- [ ] 12. README and defense notes
+- [x] 9. Evidence panel
+- [x] 10. Failure handling and demo data
+- [x] 11. Evaluation set
+- [x] 12. README and defense notes
 - [ ] Checkpoint 3: complete

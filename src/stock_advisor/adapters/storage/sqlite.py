@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from ...domain.models import Bar, Lot, Profile
+from ...domain.models import Bar, Decision, Lot, NewsItem, Profile
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS lots (
@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS profile (id INTEGER PRIMARY KEY CHECK (id = 1), data 
 CREATE TABLE IF NOT EXISTS prices (
     ticker TEXT PRIMARY KEY, fetched_at TEXT NOT NULL, bars TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS news (
+    id INTEGER PRIMARY KEY, ticker TEXT NOT NULL, key TEXT NOT NULL, model TEXT NOT NULL,
+    data TEXT NOT NULL, UNIQUE (ticker, key, model)
+);
+CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
 """
 BARS = TypeAdapter(list[Bar])
 
@@ -61,3 +66,27 @@ class SqliteRepository:
             "INSERT OR REPLACE INTO prices VALUES (?, ?, ?)",
             (ticker, fetched_at.isoformat(), BARS.dump_json(bars).decode()),
         )
+
+    def find_news(self, ticker: str, key: str, model: str) -> NewsItem | None:
+        rows = self._query(
+            "SELECT id, data FROM news WHERE ticker = ? AND key = ? AND model = ?",
+            (ticker, key, model),
+        )
+        if not rows:
+            return None
+        return NewsItem.model_validate_json(rows[0][1]).model_copy(update={"id": rows[0][0]})
+
+    def save_news(self, key: str, item: NewsItem) -> NewsItem:
+        self._query(
+            "INSERT INTO news (ticker, key, model, data) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (ticker, key, model) DO UPDATE SET data = excluded.data",
+            (item.ticker, key, item.model, item.model_dump_json()),
+        )
+        return self.find_news(item.ticker, key, item.model)
+
+    def log_decision(self, decision: Decision) -> None:
+        self._query("INSERT INTO decisions (data) VALUES (?)", (decision.model_dump_json(),))
+
+    def decisions(self) -> list[Decision]:
+        rows = self._query("SELECT data FROM decisions ORDER BY id")
+        return [Decision.model_validate_json(row[0]) for row in rows]

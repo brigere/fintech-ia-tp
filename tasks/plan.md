@@ -22,7 +22,7 @@ src/stock_advisor/
   adapters/
     llm/         openai_compatible.py, anthropic.py, fake.py
     market/      yahoo.py
-    news/        finnhub.py, yahoo.py
+    news/        yahoo.py
     storage/     sqlite.py
   config.py      provider, model, base URL, key variable name
   bootstrap.py   the only module that names concrete adapters
@@ -36,7 +36,7 @@ Layers still map to SRS 3.4: ingestion (`adapters/market`, `adapters/news`), rea
 |---|---|---|
 | `LLMProvider` | `complete(messages, tools) -> LLMResponse` | OpenAI-compatible, Anthropic, fake |
 | `MarketData` | Daily prices and fundamentals | yfinance, demo |
-| `NewsSource` | Headlines for a ticker | Finnhub, yfinance, demo |
+| `NewsSource` | Headlines for a ticker | yfinance, demo |
 | `Repository` | Lots, profile, cache, logs | SQLite, in-memory |
 
 ### Switching model provider
@@ -84,7 +84,7 @@ Not doing: a dependency injection framework, plugin discovery, or interfaces for
 
 ## Recommendation Rules
 
-Caution order: `BUY < HOLD < TAKE_PARTIAL_PROFITS < SELL`.
+Caution order: `BUY < HOLD < TAKE_PARTIAL_PROFITS = REDUCE < SELL`.
 
 Evaluated in this order, first match wins:
 
@@ -104,7 +104,7 @@ Defaults (proposed, please confirm):
 | Moderate | -12% | +30% | 30% |
 | Aggressive | -20% | +50% | 40% |
 
-The agent may keep the baseline or move it toward `SELL`. A move requires at least one news evidence ID for that ticker. Locked results cannot change. Investment horizon and expected return are context for the explanation, not rule inputs.
+The agent may keep the baseline or move it one step: `BUY` to `HOLD`; `HOLD` to `TAKE_PARTIAL_PROFITS` if the position is gaining, otherwise `REDUCE`. It never moves to `SELL` (changed 2026-12-08: one headline is too thin to sell everything). A move requires a cited headline about that ticker, scored negative. Locked results cannot change. Investment horizon and expected return are context for the explanation, not rule inputs.
 
 ## Task List
 
@@ -138,15 +138,15 @@ Later tasks replace the mock piece by piece. Tasks 3, 5, 6b and 9 start from the
 #### Task 2: Data source spike
 **Description:** Pull prices, fundamentals and one week of news for 5 tickers.
 **Acceptance criteria:**
-- [ ] Finnhub free-tier access and limits confirmed, compared with `yfinance` news
-- [ ] News source chosen, with the share of relevant headlines noted
+- [ ] Finnhub free-tier access and limits confirmed (skipped: no key, `yfinance` chosen)
+- [x] News source chosen (`yfinance`), with the share of relevant headlines noted
 **Verification:** Read the headlines by hand; record the result.
 **Dependencies:** None. Needs `FINNHUB_API_KEY`.
 **Files:** `spikes/data_sources.py`, `spikes/RESULTS.md`
 **Scope:** S
 
 ### Checkpoint 0: Go or no-go
-- [ ] Both spikes meet their bar, or the design is adjusted
+- [x] Both spikes meet their bar, or the design is adjusted
 
 This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 need no API keys and can start before it.
 
@@ -213,9 +213,9 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 #### Task 6a: LLM provider port and first adapter
 **Description:** Neutral message and tool types, the OpenAI-compatible adapter configured for DeepSeek, a fake adapter and the contract tests.
 **Acceptance criteria:**
-- [ ] Fake and OpenAI-compatible adapters pass the contract tests, including a tool-call round trip
-- [ ] Provider, model, base URL and key variable come from configuration
-- [ ] SDK errors surface as application errors
+- [x] Fake and OpenAI-compatible adapters pass the contract tests, including a tool-call round trip
+- [x] Provider, model, base URL and key variable come from configuration
+- [x] SDK errors surface as application errors
 **Verification:** `uv run pytest tests/test_llm_contract.py`; one live call.
 **Dependencies:** 2b, Checkpoint 0
 **Files:** `application/ports.py`, `adapters/llm/openai_compatible.py`, `adapters/llm/fake.py`, `config.py`, `tests/test_llm_contract.py`
@@ -224,9 +224,9 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 #### Task 6b: Chat about the portfolio
 **Description:** Agent loop with read-only tools for portfolio, prices, indicators and fundamentals (P/E, analyst target), plus the consent notice.
 **Acceptance criteria:**
-- [ ] Questions about holdings are answered from tool results; missing fundamentals are reported as missing
-- [ ] Tool payloads contain no quantities, cost or dollar values (tested)
-- [ ] Loop has a step limit, and provider errors show a message without crashing
+- [x] Questions about holdings are answered from tool results; missing fundamentals are reported as missing
+- [x] Tool payloads contain no quantities, cost or dollar values (tested)
+- [x] Loop has a step limit, and provider errors show a message without crashing
 **Verification:** `uv run pytest` with the fake adapter; ask "which position is worst?" in the app.
 **Dependencies:** 5, 6a
 **Files:** `application/advisor.py`, `application/tools.py`, `adapters/market/yahoo.py`, `bootstrap.py`, `tests/test_agent.py`
@@ -235,9 +235,9 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 #### Task 7: Guarded recommendations with evidence
 **Description:** Add `submit_recommendation` and validate it against the rules and the evidence returned in that turn.
 **Acceptance criteria:**
-- [ ] Unknown IDs, and submissions with no evidence for the recommended ticker, are rejected; one retry, then fall back to the baseline
-- [ ] Less cautious actions and any change to a locked result are rejected
-- [ ] Each submission and rejection is logged to SQLite
+- [x] Unknown IDs, and submissions with no evidence for the recommended ticker, are rejected; one retry, then fall back to the baseline
+- [x] Less cautious actions and any change to a locked result are rejected
+- [x] Each submission and rejection is logged to SQLite
 **Verification:** `uv run pytest tests/test_guardrails.py`; ask the app to ignore the stop-loss and see it refuse.
 **Dependencies:** 6b
 **Files:** `domain/guardrails.py`, `application/tools.py`, `application/advisor.py`, `adapters/storage/sqlite.py`, `tests/test_guardrails.py`
@@ -246,38 +246,38 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 #### Task 8: News and sentiment
 **Description:** Fetch news, score each headline once with the configured model, cache it, and expose it as a tool with evidence IDs.
 **Acceptance criteria:**
-- [ ] Each item stores source, URL, date, score and a one-line reason
-- [ ] Blank or invalid model JSON is retried, then marked unscored
-- [ ] A downgrade without news evidence is rejected; with no news, the baseline stands
+- [x] Each item stores source, URL, date, score and a one-line reason
+- [x] Blank or invalid model JSON is retried, then marked unscored
+- [x] A downgrade without news evidence is rejected; with no news, the baseline stands
 **Verification:** `uv run pytest tests/test_news.py`; asking twice makes no new scoring calls.
 **Dependencies:** 2, 7
-**Files:** `adapters/news/finnhub.py`, `application/sentiment.py`, `application/tools.py`, `domain/guardrails.py`, `tests/test_news.py`
+**Files:** `adapters/news/yahoo.py`, `application/sentiment.py`, `application/tools.py`, `domain/guardrails.py`, `tests/test_news.py`
 **Scope:** M
 
 #### Task 8a: Second LLM provider
 **Description:** Add the Anthropic adapter and run it against the Task 6a contract tests.
 **Acceptance criteria:**
-- [ ] The Anthropic adapter passes the existing contract tests unchanged
-- [ ] Switching provider needs only environment changes, and the consent notice follows
-- [ ] No file in `domain` or `application` changes, or the port is fixed and the reason recorded
+- [x] The Anthropic adapter passes the existing contract tests unchanged
+- [x] Switching provider needs only environment changes, and the consent notice follows
+- [x] No file in `domain` or `application` changes, or the port is fixed and the reason recorded
 **Verification:** `uv run pytest tests/test_llm_contract.py`; one live chat on each real adapter.
 **Dependencies:** 8
 **Files:** `adapters/llm/anthropic.py`, `bootstrap.py`, `config.py`, `tests/test_llm_contract.py`
 **Scope:** M
 
 ### Checkpoint 2: Core product
-- [ ] Both model adapters answer the same question under the same guardrails (unless 8a was cut)
-- [ ] A chat question produces a cited recommendation that respects the rules
-- [ ] Human review
+- [x] Both model adapters answer the same question under the same guardrails (unless 8a was cut)
+- [x] A chat question produces a cited recommendation that respects the rules
+- [x] Human review
 
 ### Phase 3: Show and prove it
 
 #### Task 9: Evidence panel
 **Description:** Recommendation cards in chat with expandable evidence and visible guardrail overrides.
 **Acceptance criteria:**
-- [ ] Every cited ID resolves to its figures or headline link
-- [ ] Locked and overridden results are clearly marked
-- [ ] A "not financial advice" notice is visible
+- [x] Every cited ID resolves to its figures or headline link
+- [x] Locked and overridden results are clearly marked
+- [x] A "not financial advice" notice is visible
 **Verification:** Manual check on three holdings with different outcomes.
 **Dependencies:** 8
 **Files:** `app.py`, `adapters/storage/sqlite.py`
@@ -286,20 +286,20 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 #### Task 10: Failure handling and demo data
 **Description:** A frozen dataset for offline demos and clear partial-data messages.
 **Acceptance criteria:**
-- [ ] With news or prices unavailable, the app says what is missing and keeps working
-- [ ] Demo mode needs no price or news network access and includes a stop-loss breach
+- [x] With news or prices unavailable, the app says what is missing and keeps working
+- [x] Demo mode needs no price or news network access and includes a stop-loss breach
 **Verification:** `uv run pytest`; run the demo with the data hosts blocked.
 **Dependencies:** 9
-**Files:** `adapters/market/`, `adapters/news/`, `app.py`, `scripts/seed_demo.py`
+**Files:** `adapters/demo/`, `bootstrap.py`, `app.py` (demo data lives in the adapter; no seed script)
 **Scope:** M
 
 #### Task 11: Evaluation set
 **Description:** Measure the claims made in the presentation.
 **Acceptance criteria:**
-- [ ] About 20 scenarios, including stop-loss pressure, prompt injection in a headline and missing data, with zero guardrail violations in final output
-- [ ] Sentiment agreement on 50 hand-labelled headlines reported
-- [ ] Runs against whichever provider is configured and records it
-- [ ] Report counts rejected submissions and numbers in model prose that match no evidence
+- [x] About 20 scenarios, including stop-loss pressure, prompt injection in a headline and missing data, with zero guardrail violations in final output
+- [x] Sentiment agreement on 50 hand-labelled headlines reported
+- [x] Runs against whichever provider is configured and records it
+- [x] Report counts rejected submissions and numbers in model prose that match no evidence
 **Verification:** `uv run python evals/run.py` writes a report.
 **Dependencies:** 8
 **Files:** `evals/run.py`, `evals/scenarios.json`, `evals/headlines.csv`
@@ -308,8 +308,8 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 #### Task 12: README and defense notes
 **Description:** Setup, architecture, design patterns used (GenAI 21, 2, 11, 32 and the software patterns above), results and limits.
 **Acceptance criteria:**
-- [ ] A fresh clone runs by following the README
-- [ ] Each pattern points to the code that implements it
+- [x] A fresh clone runs by following the README
+- [x] Each pattern points to the code that implements it
 **Verification:** Follow the README in a new clone.
 **Dependencies:** 10, 11
 **Files:** `README.md`

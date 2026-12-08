@@ -4,8 +4,8 @@ import re
 from collections.abc import Callable
 from datetime import date
 
+from ..domain.guardrails import news_step
 from ..domain.models import (
-    Action,
     Evidence,
     Headline,
     Lot,
@@ -106,6 +106,10 @@ class PortfolioService:
                 position.weight_pct = position.value / total * 100
         return PortfolioView(positions=positions, warnings=warnings), histories
 
+    def last_price(self, ticker: str) -> float | None:
+        history = self._history(ticker)
+        return history.bars[-1].close if history else None
+
     def view(self) -> PortfolioView:
         return self._valued()[0]
 
@@ -138,22 +142,28 @@ class PortfolioService:
 
         evidence = []
 
-        def cite(key: str, label: str, value: str) -> None:
-            evidence.append(Evidence(id=key, label=label, value=value))
+        def cite(key: str, label: str, value: str, shared: str = "", url: str = "") -> None:
+            item = Evidence(id=key, label=label, value=value, shared=shared or value, url=url)
+            evidence.append(item)
 
+        # Prices stay local: with the P&L % they would reveal the entry price.
         if position.price is not None:
-            cite(f"price:{ticker}:{position.price_date}", "Last close", f"${position.price:,.2f}")
+            day = f"{(position.price / closes[-2] - 1) * 100:+.1f}% that day" if len(
+                closes) > 1 else "first session"
+            cite(f"price:{ticker}:{position.price_date}", "Last close",
+                 f"${position.price:,.2f}", f"close of {position.price_date}: {day}")
             cite(f"pnl:{ticker}", "P&L from average cost", f"{position.pnl_pct:+.1f}%")
             cite(f"weight:{ticker}", "Portfolio weight", f"{position.weight_pct:.0f}%")
-        if sma50 is not None:
-            cite(f"sma50:{ticker}", "50-day average", f"${sma50:,.2f}")
-        if sma200 is not None:
-            cite(f"sma200:{ticker}", "200-day average", f"${sma200:,.2f}")
+        for window, average in ((50, sma50), (200, sma200)):
+            if average is not None and position.price is not None:
+                gap = (position.price / average - 1) * 100
+                cite(f"sma{window}:{ticker}", f"{window}-day average", f"${average:,.2f}",
+                     f"price is {gap:+.1f}% against its {window}-day average")
 
         action = result.action
         headlines: list[Headline] = []
         if self.news is None:
-            explanation = "News is not connected yet, so this is the rule result only."
+            explanation = "Rule result only. Ask the advisor chat to weigh the news."
         else:
             try:
                 headlines = self.news.headlines(ticker)
@@ -162,10 +172,12 @@ class PortfolioService:
                 explanation = "News could not be fetched, so this is the rule result only."
         for number, headline in enumerate(headlines, start=1):
             cite(f"news:{ticker}:{number}", "Headline", headline.title)
-        # Stand-in for the agent until Tasks 7 and 8: only demo headlines are marked negative.
-        if not result.locked and result.action != Action.SELL and any(h.negative for h in headlines):
-            action = Action.SELL
-            explanation = "Negative news adds risk to a downtrend, so I am more cautious."
+        # Demo mode only: it has no agent, so marked headlines stand in for one.
+        gaining = position.pnl_pct is not None and position.pnl_pct > 0
+        step = news_step(result.action, gaining)
+        if step and not result.locked and any(h.negative for h in headlines):
+            action = step
+            explanation = "Negative news adds risk, so I am one step more cautious."
         if result.locked:
             explanation = "This result is fixed by a safety rule and I cannot change it."
 
@@ -174,6 +186,7 @@ class PortfolioService:
             action=action,
             baseline=result.action,
             locked=result.locked,
+            gaining=gaining,
             rule=result.rule,
             explanation=explanation,
             evidence=evidence,

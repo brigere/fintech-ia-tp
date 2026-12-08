@@ -18,7 +18,7 @@ def test_demo_portfolio_shows_each_outcome():
     assert recs["KO"].action == Action.HOLD
     assert recs["NVDA"].action == Action.TAKE_PARTIAL_PROFITS
     assert recs["INTC"].action == Action.SELL and recs["INTC"].locked
-    assert recs["TSLA"].baseline == Action.HOLD and recs["TSLA"].action == Action.SELL
+    assert recs["TSLA"].baseline == Action.HOLD and recs["TSLA"].action == Action.REDUCE
 
 
 def test_invalid_rows_save_nothing():

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import yfinance
 
 from ...application.ports import DataUnavailable
-from ...domain.models import Bar, PriceHistory
+from ...domain.models import Bar, Fundamentals, PriceHistory
 
 EXCHANGE_TIME = ZoneInfo("America/New_York")
 CLOSE = time(16, 0)
@@ -36,3 +36,13 @@ class YahooMarket:
             # yfinance returns an empty frame for unknown symbols and for many outages.
             raise DataUnavailable(ticker)
         return PriceHistory(bars=bars)
+
+
+class YahooFundamentals:
+    def fundamentals(self, ticker: str) -> Fundamentals:
+        try:
+            info = yfinance.Ticker(ticker).info
+            return Fundamentals(
+                pe=info.get("trailingPE"), target_price=info.get("targetMeanPrice"))
+        except Exception as error:  # yfinance raises many unrelated types
+            raise DataUnavailable(ticker) from error

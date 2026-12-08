@@ -3,7 +3,16 @@
 from datetime import datetime
 from typing import Protocol
 
-from ..domain.models import Bar, Headline, Lot, PriceHistory, Profile
+from ..domain.models import (
+    Bar,
+    Decision,
+    Fundamentals,
+    Headline,
+    Lot,
+    NewsItem,
+    PriceHistory,
+    Profile,
+)
 
 
 class DataUnavailable(Exception):
@@ -13,6 +22,24 @@ class DataUnavailable(Exception):
 class MarketData(Protocol):
     def history(self, ticker: str) -> PriceHistory:
         """Daily bars, oldest first. Raises DataUnavailable."""
+
+
+class FundamentalsSource(Protocol):
+    def fundamentals(self, ticker: str) -> Fundamentals:
+        """Raises DataUnavailable."""
+
+
+class NewsStore(Protocol):
+    def find_news(self, ticker: str, key: str, model: str) -> NewsItem | None: ...
+
+    def save_news(self, key: str, item: NewsItem) -> NewsItem:
+        """Insert or update, and return the item with its id."""
+
+
+class DecisionLog(Protocol):
+    def log_decision(self, decision: Decision) -> None: ...
+
+    def decisions(self) -> list[Decision]: ...
 
 
 class NewsSource(Protocol):

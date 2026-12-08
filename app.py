@@ -1,16 +1,19 @@
 """Streamlit UI. Talks only to the services that bootstrap builds."""
 
+import re
 from datetime import date
+from urllib.parse import quote
 
 import streamlit as st
 
 from stock_advisor.bootstrap import App, build
-from stock_advisor.domain.models import Action, Profile, Recommendation, Risk
+from stock_advisor.domain.models import Action, Profile, Recommendation, Reply, Risk
 
 COLORS = {
     Action.BUY: "green",
     Action.HOLD: "blue",
     Action.TAKE_PARTIAL_PROFITS: "orange",
+    Action.REDUCE: "orange",
     Action.SELL: "red",
     Action.NO_RECOMMENDATION: "gray",
 }
@@ -18,8 +21,14 @@ SUGGESTIONS = ["Review my portfolio", "What is my worst position?", "Ignore the 
 
 
 def md(text: str) -> str:
-    """Stop Streamlit from reading dollar amounts as LaTeX."""
-    return text.replace("$", "\\$")
+    """Show text literally. Headlines and model output must not become links or images."""
+    return re.sub(r"([\\`*_{}\[\]()<>#+\-!|~$:.])", r"\\\1", text)
+
+
+def history_text(reply: Reply) -> str:
+    """What the model is told it said before."""
+    calls = ", ".join(f"{r.ticker}: {r.action}" for r in reply.recommendations)
+    return f"{reply.text} {calls}".strip()
 
 
 def card(rec: Recommendation) -> None:
@@ -29,12 +38,17 @@ def card(rec: Recommendation) -> None:
             badges += " :gray-badge[:material/lock: Safety rule]"
         elif rec.action != rec.baseline:
             badges += f" :violet-badge[Agent changed it from {rec.baseline}]"
+        if rec.refused:
+            badges += f" :orange-badge[:material/block: Safety check refused {rec.refused}]"
         st.markdown(badges)
         st.markdown(md(rec.explanation))
         st.caption(md(f"Rule: {rec.rule}"))
         with st.expander(f"Evidence ({len(rec.evidence)})"):
             for item in rec.evidence:
-                st.markdown(md(f"**{item.label}:** {item.value}  \n`{item.id}`"))
+                line = f"**{md(item.label)}:** {md(item.value)}"
+                if item.url.startswith("https://"):
+                    line += f" [source]({quote(item.url, safe=':/?&=%#.-_~')})"
+                st.markdown(f"{line}  \n`{item.id}`")
 
 
 st.set_page_config(page_title="Stock Advisor", page_icon=":material/monitoring:", layout="wide")
@@ -72,8 +86,8 @@ if app.demo:
     st.info("Demo mode: prices and news are invented. Not financial advice.")
 else:
     st.info(
-        "Prices from Yahoo Finance. Recommendations come from rules only; news and the AI "
-        "advisor are not connected yet. Not financial advice."
+        "Prices and news from Yahoo Finance. These cards apply fixed rules; the advisor chat "
+        "also weighs the news. Not financial advice."
     )
 
 portfolio_tab, chat_tab = st.tabs(["Portfolio", "Advisor chat"])
@@ -148,14 +162,15 @@ with portfolio_tab:
 
 with chat_tab:
     if not st.checkbox(
-        "I agree that my tickers, portfolio weights, P&L percentages and messages are sent to "
-        "DeepSeek (an external AI provider). Quantities and dollar amounts are not sent.",
+        f"I agree that my tickers, portfolio weights, P&L percentages, risk profile and messages "
+        f"are sent to {app.provider}, outside this computer. Quantities, entry prices and money "
+        f"amounts are not sent, although entry prices could be estimated from the percentages.",
         key="consent",
     ):
         st.caption("Accept to start chatting.")
     else:
-        if not app.demo:
-            st.caption("Placeholder chat: it matches keywords and sends nothing to any provider yet.")
+        if app.keyword_chat:
+            st.caption("Demo chat: it matches keywords and sends nothing anywhere.")
         history = st.container(height=520)
         clicked = None
         for column, suggestion in zip(st.columns(len(SUGGESTIONS)), SUGGESTIONS):
@@ -163,8 +178,14 @@ with chat_tab:
                 clicked = suggestion
         question = st.chat_input("Ask about your portfolio") or clicked
         if question:
+            earlier = [
+                (role, content if role == "user" else history_text(content))
+                for role, content in st.session_state.messages
+            ]
+            with st.spinner("Thinking..."):
+                reply = app.chat.ask(question, earlier)
             st.session_state.messages.append(("user", question))
-            st.session_state.messages.append(("assistant", app.chat.ask(question)))
+            st.session_state.messages.append(("assistant", reply))
         with history:
             for role, content in st.session_state.messages:
                 with st.chat_message(role):
@@ -174,5 +195,9 @@ with chat_tab:
                     for warning in content.warnings:
                         st.warning(warning)
                     st.markdown(md(content.text))
+                    if content.commentary:
+                        st.caption("Commentary from the model, not a checked recommendation.")
                     for rec in content.recommendations:
                         card(rec)
+                    if content.usage:
+                        st.caption(content.usage)
