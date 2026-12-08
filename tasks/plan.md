@@ -1,28 +1,81 @@
 # Implementation Plan: Stock Advisor MVP
 
 ## Overview
-A local Streamlit app where a user records US stock holdings and chats with a DeepSeek agent about them. Python rules bound every recommendation and every recommendation cites stored data. Idea summary: `docs/ideas/stock-advisor-mvp.md`. Requirements: `docs/software-requirements-specification-stock-agent.md`.
+A local Streamlit app where a user records US stock holdings and chats with an LLM agent (DeepSeek by default) about them. Python rules bound every recommendation and every recommendation cites stored data. Idea summary: `docs/ideas/stock-advisor-mvp.md`. Requirements: `docs/software-requirements-specification-stock-agent.md`.
 
 ## Architecture
 
+Clean architecture with ports and adapters. Dependencies point inward only.
+
 ```
-app.py (Streamlit: holdings form, recommendation cards, chat, evidence panel)
-   |
-agent.py ---- llm.py ---- DeepSeek (openai SDK, deepseek-flash)
-   | tools.py
-   |-- portfolio.py ---- db.py (SQLite)
-   |-- market.py ------- yfinance
-   |-- news.py --------- Finnhub, fallback yfinance
-   |     sentiment.py -- DeepSeek scores headlines
-   |
-guardrails.py (evidence IDs, caution order) <-- rules.py (baseline and locks)
+app.py (Streamlit) ---> application ---> domain
+                           ^  ports
+                           |
+        adapters: llm, market, news, storage (implement the ports)
+        bootstrap.py reads config and wires adapters into the application
 ```
 
-Layers map to SRS 3.4: ingestion (`market`, `news`), reasoning (`agent`, `sentiment`), guardrails (`rules`, `guardrails`), interface (`app`). `rules.py` has no I/O and no LLM calls.
+```
+src/stock_advisor/
+  domain/        models.py, rules.py, guardrails.py   no I/O, no SDKs
+  application/   ports.py, advisor.py (agent loop), tools.py, portfolio.py, sentiment.py
+  adapters/
+    llm/         openai_compatible.py, anthropic.py, fake.py
+    market/      yfinance.py
+    news/        finnhub.py, yfinance.py
+    storage/     sqlite.py
+  config.py      provider, model, base URL, key variable name
+  bootstrap.py   the only module that names concrete adapters
+```
+
+Layers still map to SRS 3.4: ingestion (`adapters/market`, `adapters/news`), reasoning (`application`), guardrails (`domain`), interface (`app.py`).
+
+### Ports
+
+| Port | Responsibility | Adapters |
+|---|---|---|
+| `LLMProvider` | `complete(messages, tools) -> LLMResponse` | OpenAI-compatible, Anthropic, fake |
+| `MarketData` | Daily prices and fundamentals | yfinance, demo |
+| `NewsSource` | Headlines for a ticker | Finnhub, yfinance, demo |
+| `Repository` | Lots, profile, cache, logs | SQLite, in-memory |
+
+### Switching model provider
+
+Changing provider is a configuration change; adding a new API format is one new adapter file.
+
+```
+LLM_PROVIDER=openai_compatible   # or: anthropic
+LLM_MODEL=deepseek-flash
+LLM_BASE_URL=https://api.deepseek.com
+LLM_API_KEY_ENV=DEEPSEEK_API_KEY
+```
+
+- The application uses its own message, tool-definition and tool-call types. No SDK type leaves its adapter.
+- Tool arguments are validated with Pydantic in the application, so correctness never depends on a provider feature such as strict mode.
+- Each assistant message carries an opaque `provider_data` field that its adapter gets back on the next turn. Some APIs require reasoning blocks to be returned with tool results.
+- Adapters turn SDK errors into one set of application errors (unavailable, rate limited, invalid response).
+- One shared contract test suite runs against every adapter.
+- DeepSeek also offers an Anthropic-format endpoint (`https://api.deepseek.com/anthropic`), so the Anthropic adapter can be exercised without an Anthropic key.
+- Google is expected to work through the OpenAI-compatible adapter. This is not verified.
+- The consent notice names the configured provider. Logs and cached sentiment record provider and model.
+- Switching providers changes behavior, not just wiring. Re-run the evaluation set after a switch.
+
+### Design patterns used
+
+| Pattern | Where | Why |
+|---|---|---|
+| Adapter | `adapters/*` | Isolate vendors |
+| Factory | `bootstrap.py` | Choose adapters from config |
+| Repository | storage | Swap SQLite or test in memory |
+| Chain of responsibility | rules and guardrail checks, as ordered lists of small functions | Add a rule without editing the others |
+| Decorator | retry and caching around ports | Keep adapters thin |
+
+Not doing: a dependency injection framework, plugin discovery, or interfaces for things with no external boundary.
 
 ## Architecture Decisions
 - **Python 3.12 managed by `uv`** (the system Python is 3.14), with `pytest` and `ruff`.
 - **Plain agent loop, no framework.** Easier to explain, test and trace.
+- **Ports at every external boundary** (model, market data, news, storage), so vendors can change without touching rules or the agent loop.
 - **stdlib `sqlite3`, no ORM.** Few tables, one user.
 - **Final answer is a `submit_recommendation` tool call**, validated with Pydantic. The turn ends there, so no free text can contradict the card.
 - **The UI renders all figures from SQLite.** The model's prose is explanation only.
@@ -55,7 +108,22 @@ The agent may keep the baseline or move it toward `SELL`. A move requires at lea
 
 ## Task List
 
-### Phase 0: Prove the risky parts (day 1)
+### UI prototype (before Phase 0)
+
+#### Task 0: Clickable UI with a mocked back end
+**Description:** Streamlit screens over an in-memory fake (`mock_backend.py`), to validate interaction before building logic. `models.py` is the contract the real back end must return.
+**Acceptance criteria:**
+- [x] Holdings editing, recommendation cards, chat and evidence work on invented data
+- [x] News, price and agent failures can be simulated
+- [ ] Human has tried it and the UI changes are agreed
+**Verification:** `uv run pytest`; `uv run streamlit run app.py`
+**Dependencies:** None
+**Files:** `app.py`, `src/stock_advisor/models.py`, `src/stock_advisor/mock_backend.py`, `tests/test_ui_smoke.py`
+**Scope:** M
+
+Later tasks replace the mock piece by piece. Tasks 3, 5, 6b and 9 start from the existing screens, and the mock is removed or kept only for demo data (Task 10). The mock's rules are a stand-in; Task 5 writes the tested ones.
+
+### Phase 0: Prove the risky parts (as soon as keys exist)
 
 #### Task 1: DeepSeek tool-calling spike
 **Description:** Throwaway script with two fake tools and `submit_recommendation`.
@@ -78,57 +146,90 @@ The agent may keep the baseline or move it toward `SELL`. A move requires at lea
 **Scope:** S
 
 ### Checkpoint 0: Go or no-go
-- [ ] Both spikes meet their bar, or the design is adjusted before any app code
+- [ ] Both spikes meet their bar, or the design is adjusted
 
-### Phase 1: Portfolio without AI (days 2-4)
+This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 need no API keys and can start before it.
+
+### Phase 1: Portfolio without AI
+
+#### Task 2a: Domain and application layers
+**Description:** Move the data types into `domain` and put one application service between the UI and the mock.
+**Acceptance criteria:**
+- [ ] `app.py` calls only the application service, obtained from `bootstrap.py`
+- [ ] The UI behaves as before
+**Verification:** `uv run pytest`; click through the app.
+**Dependencies:** 0 (UI agreed)
+**Files:** `domain/models.py`, `application/advisor.py`, `bootstrap.py`, `app.py`, `tests/test_ui_smoke.py`
+**Scope:** M
+
+#### Task 2b: Data ports and demo adapters
+**Description:** Split the mock into ports for market data, news and storage, each with a demo or in-memory adapter.
+**Acceptance criteria:**
+- [ ] `mock_backend.py` is gone and the failure simulations still work
+- [ ] A test fails if `domain` or `application` imports an adapter, Streamlit or a vendor SDK
+**Verification:** `uv run pytest`; click through each simulation.
+**Dependencies:** 2a
+**Files:** `application/ports.py`, `adapters/` (demo and in-memory), `bootstrap.py`, `tests/test_architecture.py`
+**Scope:** M
 
 #### Task 3: Record and view holdings
-**Description:** Project scaffold, SQLite schema, and a form to add, edit and delete lots and set the risk profile.
+**Description:** SQLite adapter behind the existing holdings grid and profile controls.
 **Acceptance criteria:**
 - [ ] Lots (ticker, price, quantity, date) and profile (risk, horizon, expected return) survive a restart
 - [ ] Invalid input (non-positive numbers, future date) is rejected with a message
-- [ ] `.env` and the database file are git-ignored
+- [ ] The SQLite and in-memory repositories pass the same tests
 **Verification:** `uv run pytest`; add a lot in `uv run streamlit run app.py` and restart.
-**Dependencies:** Checkpoint 0
-**Files:** `pyproject.toml`, `.gitignore`, `app.py`, `src/stock_advisor/db.py`, `tests/test_db.py`
+**Dependencies:** 2b
+**Files:** `adapters/storage/sqlite.py`, `application/portfolio.py`, `app.py`, `tests/test_repository.py`
 **Scope:** M
 
 #### Task 4: Prices and P&L
 **Description:** Fetch daily OHLCV, cache it, and show P&L per stock and for the portfolio. Prices refresh when the app is used; there is no scheduler.
 **Acceptance criteria:**
-- [ ] Multiple lots of a ticker use weighted average cost
+- [ ] Multiple lots of a ticker use weighted average cost; at least 200 sessions of history are cached for the moving averages
 - [ ] If the fetch fails, cached prices are shown with their date
 - [ ] Unknown tickers are rejected on entry
 **Verification:** `uv run pytest` (fake price provider, no network); compare one P&L by hand.
 **Dependencies:** 3
-**Files:** `market.py`, `portfolio.py`, `db.py`, `app.py`, `tests/test_portfolio.py`
+**Files:** `adapters/market/yfinance.py`, `application/portfolio.py`, `adapters/storage/sqlite.py`, `app.py`, `tests/test_portfolio.py`
 **Scope:** M
 
 #### Task 5: Rule-based recommendation cards
-**Description:** Implement the rules table and show a baseline per holding.
+**Description:** Implement the moving averages and the rules table, and show a baseline per holding.
 **Acceptance criteria:**
 - [ ] Every row and threshold boundary of the rules table has a test
 - [ ] Each card shows the rule that fired and the figures behind it
 **Verification:** `uv run pytest tests/test_rules.py`; a seeded losing position shows a locked `SELL`.
 **Dependencies:** 4
-**Files:** `rules.py`, `app.py`, `tests/test_rules.py`
+**Files:** `domain/rules.py`, `app.py`, `tests/test_rules.py`
 **Scope:** M
 
 ### Checkpoint 1: Useful with no LLM
 - [ ] Tests pass and the flow works end to end
 - [ ] Human review
 
-### Phase 2: The agent (days 5-7)
+### Phase 2: The agent
 
-#### Task 6: Chat about the portfolio
-**Description:** Agent loop with read-only tools for portfolio, prices, indicators and fundamentals, plus the consent notice.
+#### Task 6a: LLM provider port and first adapter
+**Description:** Neutral message and tool types, the OpenAI-compatible adapter configured for DeepSeek, a fake adapter and the contract tests.
 **Acceptance criteria:**
-- [ ] Questions about holdings are answered from tool results
+- [ ] Fake and OpenAI-compatible adapters pass the contract tests, including a tool-call round trip
+- [ ] Provider, model, base URL and key variable come from configuration
+- [ ] SDK errors surface as application errors
+**Verification:** `uv run pytest tests/test_llm_contract.py`; one live call.
+**Dependencies:** 2b, Checkpoint 0
+**Files:** `application/ports.py`, `adapters/llm/openai_compatible.py`, `adapters/llm/fake.py`, `config.py`, `tests/test_llm_contract.py`
+**Scope:** M
+
+#### Task 6b: Chat about the portfolio
+**Description:** Agent loop with read-only tools for portfolio, prices, indicators and fundamentals (P/E, analyst target), plus the consent notice.
+**Acceptance criteria:**
+- [ ] Questions about holdings are answered from tool results; missing fundamentals are reported as missing
 - [ ] Tool payloads contain no quantities, cost or dollar values (tested)
-- [ ] Loop has a step limit, and API errors show a message without crashing
-**Verification:** `uv run pytest` with a fake LLM; ask "which position is worst?" in the app.
-**Dependencies:** 5
-**Files:** `llm.py`, `agent.py`, `tools.py`, `app.py`, `tests/test_agent.py`
+- [ ] Loop has a step limit, and provider errors show a message without crashing
+**Verification:** `uv run pytest` with the fake adapter; ask "which position is worst?" in the app.
+**Dependencies:** 5, 6a
+**Files:** `application/advisor.py`, `application/tools.py`, `adapters/market/yfinance.py`, `bootstrap.py`, `tests/test_agent.py`
 **Scope:** M
 
 #### Task 7: Guarded recommendations with evidence
@@ -138,26 +239,38 @@ The agent may keep the baseline or move it toward `SELL`. A move requires at lea
 - [ ] Less cautious actions and any change to a locked result are rejected
 - [ ] Each submission and rejection is logged to SQLite
 **Verification:** `uv run pytest tests/test_guardrails.py`; ask the app to ignore the stop-loss and see it refuse.
-**Dependencies:** 6
-**Files:** `guardrails.py`, `tools.py`, `agent.py`, `db.py`, `tests/test_guardrails.py`
+**Dependencies:** 6b
+**Files:** `domain/guardrails.py`, `application/tools.py`, `application/advisor.py`, `adapters/storage/sqlite.py`, `tests/test_guardrails.py`
 **Scope:** M
 
 #### Task 8: News and sentiment
-**Description:** Fetch news, score each headline once with DeepSeek, cache it, and expose it as a tool with evidence IDs.
+**Description:** Fetch news, score each headline once with the configured model, cache it, and expose it as a tool with evidence IDs.
 **Acceptance criteria:**
 - [ ] Each item stores source, URL, date, score and a one-line reason
 - [ ] Blank or invalid model JSON is retried, then marked unscored
 - [ ] A downgrade without news evidence is rejected; with no news, the baseline stands
 **Verification:** `uv run pytest tests/test_news.py`; asking twice makes no new scoring calls.
-**Dependencies:** 7
-**Files:** `news.py`, `sentiment.py`, `tools.py`, `guardrails.py`, `tests/test_news.py`
+**Dependencies:** 2, 7
+**Files:** `adapters/news/finnhub.py`, `application/sentiment.py`, `application/tools.py`, `domain/guardrails.py`, `tests/test_news.py`
+**Scope:** M
+
+#### Task 8a: Second LLM provider
+**Description:** Add the Anthropic adapter and run it against the Task 6a contract tests.
+**Acceptance criteria:**
+- [ ] The Anthropic adapter passes the existing contract tests unchanged
+- [ ] Switching provider needs only environment changes, and the consent notice follows
+- [ ] No file in `domain` or `application` changes, or the port is fixed and the reason recorded
+**Verification:** `uv run pytest tests/test_llm_contract.py`; one live chat on each real adapter.
+**Dependencies:** 8
+**Files:** `adapters/llm/anthropic.py`, `bootstrap.py`, `config.py`, `tests/test_llm_contract.py`
 **Scope:** M
 
 ### Checkpoint 2: Core product
+- [ ] Both model adapters answer the same question under the same guardrails (unless 8a was cut)
 - [ ] A chat question produces a cited recommendation that respects the rules
 - [ ] Human review
 
-### Phase 3: Show and prove it (days 8-10)
+### Phase 3: Show and prove it
 
 #### Task 9: Evidence panel
 **Description:** Recommendation cards in chat with expandable evidence and visible guardrail overrides.
@@ -167,7 +280,7 @@ The agent may keep the baseline or move it toward `SELL`. A move requires at lea
 - [ ] A "not financial advice" notice is visible
 **Verification:** Manual check on three holdings with different outcomes.
 **Dependencies:** 8
-**Files:** `app.py`, `db.py`
+**Files:** `app.py`, `adapters/storage/sqlite.py`
 **Scope:** S
 
 #### Task 10: Failure handling and demo data
@@ -177,7 +290,7 @@ The agent may keep the baseline or move it toward `SELL`. A move requires at lea
 - [ ] Demo mode needs no price or news network access and includes a stop-loss breach
 **Verification:** `uv run pytest`; run the demo with the data hosts blocked.
 **Dependencies:** 9
-**Files:** `market.py`, `news.py`, `app.py`, `scripts/seed_demo.py`
+**Files:** `adapters/market/`, `adapters/news/`, `app.py`, `scripts/seed_demo.py`
 **Scope:** M
 
 #### Task 11: Evaluation set
@@ -185,6 +298,7 @@ The agent may keep the baseline or move it toward `SELL`. A move requires at lea
 **Acceptance criteria:**
 - [ ] About 20 scenarios, including stop-loss pressure, prompt injection in a headline and missing data, with zero guardrail violations in final output
 - [ ] Sentiment agreement on 50 hand-labelled headlines reported
+- [ ] Runs against whichever provider is configured and records it
 - [ ] Report counts rejected submissions and numbers in model prose that match no evidence
 **Verification:** `uv run python evals/run.py` writes a report.
 **Dependencies:** 8
@@ -192,7 +306,7 @@ The agent may keep the baseline or move it toward `SELL`. A move requires at lea
 **Scope:** M
 
 #### Task 12: README and defense notes
-**Description:** Setup, architecture, design patterns used (21, 2, 11, 32), results and limits.
+**Description:** Setup, architecture, design patterns used (GenAI 21, 2, 11, 32 and the software patterns above), results and limits.
 **Acceptance criteria:**
 - [ ] A fresh clone runs by following the README
 - [ ] Each pattern points to the code that implements it
@@ -203,6 +317,22 @@ The agent may keep the baseline or move it toward `SELL`. A move requires at lea
 
 ### Checkpoint 3: Complete
 - [ ] All acceptance criteria met and demo rehearsed
+
+## Schedule
+Rough estimates in working days:
+
+| Phase | Tasks | Days |
+|---|---|---|
+| 0 | 1, 2 | 1 |
+| 1 | 2a, 2b, 3, 4, 5 | 3.5 |
+| 2 | 6a, 6b, 7, 8, 8a | 4.5 |
+| 3 | 9, 10, 11, 12 | 3 |
+| **Total** | | **12** |
+
+This is about 2 days over the 10 available. Cut in the order given under "Schedule slips".
+
+## SRS Items Left Out
+Beyond the "Not Doing" list in the idea summary: support and resistance levels (2.3), quarterly balance sheets (2.2), daily executive summaries and push alerts (2.5), and encryption at rest (3.3 allows local storage instead).
 
 ## Parallelization
 Mostly sequential for one person. Hand-labelling headlines (Task 11) and writing scenarios can happen any time after Task 2.
@@ -215,8 +345,9 @@ Mostly sequential for one person. Hand-labelling headlines (Task 11) and writing
 | Valid citation, bad reasoning | Medium | State the limit openly; review samples by hand |
 | Stock splits make stored entry prices wrong | Medium | Document it; user edits the lot |
 | A real move over 25% hides a stop-loss | Medium | Card warns that the stop-loss may be breached |
+| Provider differences leak through the port | Medium | Contract tests and a real second adapter (8a) |
 | `yfinance` breaks | Medium | Cache and demo dataset |
-| Schedule slips | Medium | Cut evidence panel polish and fundamentals, never the validation |
+| Schedule slips | Medium | Cut evidence panel polish and fundamentals first, then 8a (keep the port and fake adapter); never the validation |
 
 ## Open Questions
 - Does the course require a specific framework or technique?
