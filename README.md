@@ -2,8 +2,6 @@
 
 A CEIA course project: an assistant that helps an individual investor review a US stock portfolio, with recommendations that can be checked.
 
-> This is not financial advice.
-
 ## Quick start
 
 You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 if necessary.

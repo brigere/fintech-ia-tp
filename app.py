@@ -83,11 +83,11 @@ with st.sidebar:
 
 st.title("Stock Advisor")
 if app.demo:
-    st.info("Demo mode: prices and news are invented. Not financial advice.")
+    st.info("Demo mode: prices and news are invented.")
 else:
     st.info(
         "Prices and news from Yahoo Finance. These cards apply fixed rules; the advisor chat "
-        "also weighs the news. Not financial advice."
+        "also weighs the news."
     )
 
 portfolio_tab, chat_tab = st.tabs(["Portfolio", "Advisor chat"])

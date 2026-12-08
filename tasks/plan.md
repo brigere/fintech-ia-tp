@@ -277,7 +277,7 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 **Acceptance criteria:**
 - [x] Every cited ID resolves to its figures or headline link
 - [x] Locked and overridden results are clearly marked
-- [x] A "not financial advice" notice is visible
+- [x] ~~A "not financial advice" notice is visible~~ (removed on request: the app is meant to advise)
 **Verification:** Manual check on three holdings with different outcomes.
 **Dependencies:** 8
 **Files:** `app.py`, `adapters/storage/sqlite.py`
