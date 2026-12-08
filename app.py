@@ -1,11 +1,11 @@
-"""Streamlit UI. Talks only to the backend object, so the mock can be swapped out."""
+"""Streamlit UI. Talks only to the services that bootstrap builds."""
 
 from datetime import date
 
 import streamlit as st
 
-from stock_advisor.mock_backend import SCENARIOS, MockBackend
-from stock_advisor.models import Action, Profile, Recommendation, Risk
+from stock_advisor.bootstrap import App, build
+from stock_advisor.domain.models import Action, Profile, Recommendation, Risk
 
 COLORS = {
     Action.BUY: "green",
@@ -39,43 +39,58 @@ def card(rec: Recommendation) -> None:
 
 st.set_page_config(page_title="Stock Advisor", page_icon=":material/monitoring:", layout="wide")
 
-if "backend" not in st.session_state:
-    st.session_state.backend = MockBackend()
+if "app" not in st.session_state:
+    st.session_state.app = build()
     st.session_state.messages = []
-backend: MockBackend = st.session_state.backend
+app: App = st.session_state.app
+portfolio = app.portfolio
 
 with st.sidebar:
     st.header("Investor profile")
     risks = list(Risk)
     horizons = ["Short", "Medium", "Long"]
-    backend.profile = Profile(
-        risk=st.selectbox("Risk tolerance", risks, index=risks.index(backend.profile.risk)),
-        horizon=st.selectbox("Horizon", horizons, index=horizons.index(backend.profile.horizon)),
+    saved = portfolio.profile()
+    profile = Profile(
+        risk=st.selectbox("Risk tolerance", risks, index=risks.index(saved.risk)),
+        horizon=st.selectbox("Horizon", horizons, index=horizons.index(saved.horizon)),
         expected_return_pct=st.number_input(
-            "Expected yearly return (%)", value=backend.profile.expected_return_pct, step=1.0
+            "Expected yearly return (%)", value=saved.expected_return_pct, step=1.0
         ),
     )
-    st.divider()
-    st.header("Prototype controls")
-    backend.scenario = st.radio("Simulate", SCENARIOS)
-    if st.button("Reset demo"):
-        st.session_state.clear()
-        st.rerun()
+    if profile != saved:
+        portfolio.save_profile(profile)
+    if app.demo:
+        st.divider()
+        st.header("Demo controls")
+        app.demo.scenario = st.radio("Simulate", app.demo.scenarios)
+        if st.button("Reset demo"):
+            st.session_state.clear()
+            st.rerun()
 
 st.title("Stock Advisor")
-st.info("Prototype with a mocked back end: prices and news are invented. Not financial advice.")
+if app.demo:
+    st.info("Demo mode: prices and news are invented. Not financial advice.")
+else:
+    st.info(
+        "Prices from Yahoo Finance. Recommendations come from rules only; news and the AI "
+        "advisor are not connected yet. Not financial advice."
+    )
 
 portfolio_tab, chat_tab = st.tabs(["Portfolio", "Advisor chat"])
 
 with portfolio_tab:
-    positions = backend.positions()
-    if positions:
-        value = sum(p.value for p in positions)
-        pnl = sum(p.pnl for p in positions)
-        left, middle, right = st.columns(3)
-        left.metric("Portfolio value", f"${value:,.2f}")
-        middle.metric("Unrealized P&L", f"${pnl:,.2f}", f"{pnl / (value - pnl):+.1%}")
-        right.metric("Prices as of", positions[0].price_date.isoformat())
+    view = portfolio.view()
+    for warning in view.warnings:
+        st.warning(warning)
+    if view.positions:
+        priced = [p for p in view.positions if p.value is not None]
+        if priced:
+            value = sum(p.value for p in priced)
+            pnl = sum(p.pnl for p in priced)
+            left, middle, right = st.columns(3)
+            left.metric("Portfolio value", f"${value:,.2f}")
+            middle.metric("Unrealized P&L", f"${pnl:,.2f}", f"{pnl / (value - pnl):+.1%}")
+            right.metric("Prices as of", min(p.price_date for p in priced).isoformat())
         st.dataframe(
             [
                 {
@@ -88,7 +103,7 @@ with portfolio_tab:
                     "P&L %": p.pnl_pct,
                     "Weight %": p.weight_pct,
                 }
-                for p in positions
+                for p in view.positions
             ],
             hide_index=True,
             column_config={
@@ -100,28 +115,30 @@ with portfolio_tab:
         )
         st.subheader("Recommendations")
         columns = st.columns(2)
-        for index, position in enumerate(positions):
+        for index, recommendation in enumerate(portfolio.recommendations()):
             with columns[index % 2]:
-                card(backend.recommendation(position))
+                card(recommendation)
     else:
         st.warning("No holdings yet. Add one below and save.")
 
     st.subheader("Edit holdings")
     st.caption("Add a row at the bottom, edit a cell, or select rows and delete. Then save.")
     rows = st.data_editor(
-        [lot.model_dump() for lot in backend.lots]
+        [lot.model_dump() for lot in portfolio.lots()]
         or [{"ticker": None, "quantity": None, "entry_price": None, "acquired": date.today()}],
         num_rows="dynamic",
         column_config={
             "ticker": st.column_config.TextColumn("Ticker"),
             "quantity": st.column_config.NumberColumn("Quantity", min_value=0.0),
             "entry_price": st.column_config.NumberColumn("Entry price", format="dollar"),
-            "acquired": st.column_config.DateColumn("Acquired"),
+            "acquired": st.column_config.DateColumn("Acquired", default=date.today()),
         },
         key="editor",
     )
     if st.button("Save holdings", type="primary"):
-        errors = backend.save_lots([r for r in rows if r.get("ticker")])
+        # Skip only untouched rows, so a half-filled one is reported instead of dropped.
+        filled = ["ticker", "quantity", "entry_price"]
+        errors = portfolio.save_lots([r for r in rows if any(r.get(f) for f in filled)])
         if errors:
             for error in errors:
                 st.error(error)
@@ -137,6 +154,8 @@ with chat_tab:
     ):
         st.caption("Accept to start chatting.")
     else:
+        if not app.demo:
+            st.caption("Placeholder chat: it matches keywords and sends nothing to any provider yet.")
         history = st.container(height=520)
         clicked = None
         for column, suggestion in zip(st.columns(len(SUGGESTIONS)), SUGGESTIONS):
@@ -145,7 +164,7 @@ with chat_tab:
         question = st.chat_input("Ask about your portfolio") or clicked
         if question:
             st.session_state.messages.append(("user", question))
-            st.session_state.messages.append(("assistant", backend.ask(question)))
+            st.session_state.messages.append(("assistant", app.chat.ask(question)))
         with history:
             for role, content in st.session_state.messages:
                 with st.chat_message(role):

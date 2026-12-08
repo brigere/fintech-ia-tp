@@ -21,8 +21,8 @@ src/stock_advisor/
   application/   ports.py, advisor.py (agent loop), tools.py, portfolio.py, sentiment.py
   adapters/
     llm/         openai_compatible.py, anthropic.py, fake.py
-    market/      yfinance.py
-    news/        finnhub.py, yfinance.py
+    market/      yahoo.py
+    news/        finnhub.py, yahoo.py
     storage/     sqlite.py
   config.py      provider, model, base URL, key variable name
   bootstrap.py   the only module that names concrete adapters
@@ -115,7 +115,7 @@ The agent may keep the baseline or move it toward `SELL`. A move requires at lea
 **Acceptance criteria:**
 - [x] Holdings editing, recommendation cards, chat and evidence work on invented data
 - [x] News, price and agent failures can be simulated
-- [ ] Human has tried it and the UI changes are agreed
+- [x] Human has tried it and the UI changes are agreed
 **Verification:** `uv run pytest`; `uv run streamlit run app.py`
 **Dependencies:** None
 **Files:** `app.py`, `src/stock_advisor/models.py`, `src/stock_advisor/mock_backend.py`, `tests/test_ui_smoke.py`
@@ -128,8 +128,8 @@ Later tasks replace the mock piece by piece. Tasks 3, 5, 6b and 9 start from the
 #### Task 1: DeepSeek tool-calling spike
 **Description:** Throwaway script with two fake tools and `submit_recommendation`.
 **Acceptance criteria:**
-- [ ] 20 scripted questions run, with failures counted by type (no tool call, bad arguments, unknown evidence ID)
-- [ ] Decided: thinking on or off, strict mode (`/beta`) or not
+- [x] 20 scripted questions run, with failures counted by type (no tool call, bad arguments, unknown evidence ID)
+- [x] Decided: thinking off, no strict mode (`spikes/RESULTS.md`)
 **Verification:** At least 18 of 20 end in a valid submission.
 **Dependencies:** None. Needs `DEEPSEEK_API_KEY`.
 **Files:** `spikes/deepseek_tools.py`, `spikes/RESULTS.md`
@@ -155,8 +155,8 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 #### Task 2a: Domain and application layers
 **Description:** Move the data types into `domain` and put one application service between the UI and the mock.
 **Acceptance criteria:**
-- [ ] `app.py` calls only the application service, obtained from `bootstrap.py`
-- [ ] The UI behaves as before
+- [x] `app.py` calls only the application service, obtained from `bootstrap.py`
+- [x] The UI behaves as before
 **Verification:** `uv run pytest`; click through the app.
 **Dependencies:** 0 (UI agreed)
 **Files:** `domain/models.py`, `application/advisor.py`, `bootstrap.py`, `app.py`, `tests/test_ui_smoke.py`
@@ -165,8 +165,8 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 #### Task 2b: Data ports and demo adapters
 **Description:** Split the mock into ports for market data, news and storage, each with a demo or in-memory adapter.
 **Acceptance criteria:**
-- [ ] `mock_backend.py` is gone and the failure simulations still work
-- [ ] A test fails if `domain` or `application` imports an adapter, Streamlit or a vendor SDK
+- [x] `mock_backend.py` is gone and the failure simulations still work
+- [x] A test fails if `domain` or `application` imports an adapter, Streamlit or a vendor SDK
 **Verification:** `uv run pytest`; click through each simulation.
 **Dependencies:** 2a
 **Files:** `application/ports.py`, `adapters/` (demo and in-memory), `bootstrap.py`, `tests/test_architecture.py`
@@ -175,9 +175,9 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 #### Task 3: Record and view holdings
 **Description:** SQLite adapter behind the existing holdings grid and profile controls.
 **Acceptance criteria:**
-- [ ] Lots (ticker, price, quantity, date) and profile (risk, horizon, expected return) survive a restart
-- [ ] Invalid input (non-positive numbers, future date) is rejected with a message
-- [ ] The SQLite and in-memory repositories pass the same tests
+- [x] Lots (ticker, price, quantity, date) and profile (risk, horizon, expected return) survive a restart
+- [x] Invalid input (non-positive numbers, future date) is rejected with a message
+- [x] The SQLite and in-memory repositories pass the same tests
 **Verification:** `uv run pytest`; add a lot in `uv run streamlit run app.py` and restart.
 **Dependencies:** 2b
 **Files:** `adapters/storage/sqlite.py`, `application/portfolio.py`, `app.py`, `tests/test_repository.py`
@@ -186,26 +186,26 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 #### Task 4: Prices and P&L
 **Description:** Fetch daily OHLCV, cache it, and show P&L per stock and for the portfolio. Prices refresh when the app is used; there is no scheduler.
 **Acceptance criteria:**
-- [ ] Multiple lots of a ticker use weighted average cost; at least 200 sessions of history are cached for the moving averages
-- [ ] If the fetch fails, cached prices are shown with their date
-- [ ] Unknown tickers are rejected on entry
+- [x] Multiple lots of a ticker use weighted average cost; at least 200 sessions of history are cached for the moving averages
+- [x] If the fetch fails, cached prices are shown with their date
+- [x] Unknown tickers are rejected on entry
 **Verification:** `uv run pytest` (fake price provider, no network); compare one P&L by hand.
 **Dependencies:** 3
-**Files:** `adapters/market/yfinance.py`, `application/portfolio.py`, `adapters/storage/sqlite.py`, `app.py`, `tests/test_portfolio.py`
+**Files:** `adapters/market/yahoo.py`, `application/portfolio.py`, `adapters/storage/sqlite.py`, `app.py`, `tests/test_portfolio.py`
 **Scope:** M
 
 #### Task 5: Rule-based recommendation cards
 **Description:** Implement the moving averages and the rules table, and show a baseline per holding.
 **Acceptance criteria:**
-- [ ] Every row and threshold boundary of the rules table has a test
-- [ ] Each card shows the rule that fired and the figures behind it
+- [x] Every row and threshold boundary of the rules table has a test
+- [x] Each card shows the rule that fired and the figures behind it
 **Verification:** `uv run pytest tests/test_rules.py`; a seeded losing position shows a locked `SELL`.
 **Dependencies:** 4
 **Files:** `domain/rules.py`, `app.py`, `tests/test_rules.py`
 **Scope:** M
 
 ### Checkpoint 1: Useful with no LLM
-- [ ] Tests pass and the flow works end to end
+- [x] Tests pass and the flow works end to end
 - [ ] Human review
 
 ### Phase 2: The agent
@@ -229,13 +229,13 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 - [ ] Loop has a step limit, and provider errors show a message without crashing
 **Verification:** `uv run pytest` with the fake adapter; ask "which position is worst?" in the app.
 **Dependencies:** 5, 6a
-**Files:** `application/advisor.py`, `application/tools.py`, `adapters/market/yfinance.py`, `bootstrap.py`, `tests/test_agent.py`
+**Files:** `application/advisor.py`, `application/tools.py`, `adapters/market/yahoo.py`, `bootstrap.py`, `tests/test_agent.py`
 **Scope:** M
 
 #### Task 7: Guarded recommendations with evidence
 **Description:** Add `submit_recommendation` and validate it against the rules and the evidence returned in that turn.
 **Acceptance criteria:**
-- [ ] Unknown or wrong-ticker evidence IDs are rejected; one retry, then fall back to the baseline
+- [ ] Unknown IDs, and submissions with no evidence for the recommended ticker, are rejected; one retry, then fall back to the baseline
 - [ ] Less cautious actions and any change to a locked result are rejected
 - [ ] Each submission and rejection is logged to SQLite
 **Verification:** `uv run pytest tests/test_guardrails.py`; ask the app to ignore the stop-loss and see it refuse.

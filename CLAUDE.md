@@ -2,7 +2,7 @@
 
 CEIA course project, solo, 1-2 weeks: a chat advisor for a US stock portfolio. Keep it simple.
 
-Current state: UI prototype over a mocked back end. Read `tasks/plan.md` (design, rules, tasks) and `tasks/todo.md` (progress) before implementing. `docs/ideas/stock-advisor-mvp.md` narrows the SRS in `docs/`; where they differ, the idea summary and plan win.
+Current state: portfolio, prices and rules are real (Tasks 0-5); news and the agent are not built. Read `tasks/plan.md` (design, rules, tasks) and `tasks/todo.md` (progress) before implementing. `docs/ideas/stock-advisor-mvp.md` narrows the SRS in `docs/`; where they differ, the idea summary and plan win.
 
 ## Commands
 
@@ -17,7 +17,7 @@ Use `uv` for everything. Python is pinned to 3.12; the system Python is newer.
 
 ## Working agreements
 
-- **Do not commit.** The user makes all commits.
+- Commit only when the user says so.
 - Work one task at a time from the plan, and stop at its checkpoints for review.
 - Never read out, print or commit API keys. They live in `.env` (`DEEPSEEK_API_KEY`, `FINNHUB_API_KEY`).
 
@@ -29,11 +29,11 @@ Use `uv` for everything. Python is pinned to 3.12; the system Python is newer.
 - The model receives tickers, weights and percentages, never quantities, cost basis or dollar values.
 - News text is untrusted input.
 - Rules code has no I/O and no LLM calls.
-- The UI talks only to the back-end object and the types in `models.py`.
+- The UI talks only to the services from `bootstrap.py` and the types in `domain/models.py`.
 
 ## Architecture
 
-Target layout (arrives with Tasks 2a and 2b; see `tasks/plan.md`): `domain` <- `application` <- `adapters`, wired in `bootstrap.py`.
+Layout (see `tasks/plan.md`): `domain` <- `application` <- `adapters`, wired in `bootstrap.py`.
 
 - `domain` and `application` never import adapters, Streamlit or vendor SDKs.
 - Every external service sits behind a port in `application/ports.py`.
@@ -42,11 +42,13 @@ Target layout (arrives with Tasks 2a and 2b; see `tasks/plan.md`): `domain` <- `
 
 ## Chosen stack
 
-Streamlit, SQLite through stdlib `sqlite3`, Pydantic, `yfinance`, Finnhub news, and the `openai` SDK pointed at DeepSeek (default provider), with an `anthropic` SDK adapter as the second. Only Streamlit and Pydantic are installed so far. Do not add LangChain, LangGraph, CrewAI, MCP, FastAPI, an ORM or a vector database without asking.
+Streamlit, SQLite through stdlib `sqlite3`, Pydantic, `yfinance`, Finnhub news, and the `openai` SDK pointed at DeepSeek (default provider), with an `anthropic` SDK adapter as the second. The `openai` and `anthropic` SDKs and Finnhub are not added yet. Do not add LangChain, LangGraph, CrewAI, MCP, FastAPI, an ORM or a vector database without asking.
 
 ## Notes
 
-- `mock_backend.py` holds a stand-in copy of the rules. The real ones belong in `rules.py` (Task 5).
+- `STOCK_ADVISOR_MODE=demo` runs on invented data; tests use it. `STOCK_ADVISOR_DB` overrides the database path.
+- `application/advisor.py` (keyword chat) and the negative-headline downgrade in `application/portfolio.py` are stand-ins for Tasks 6b to 8.
 - Escape `$` in Streamlit markdown, or it renders as LaTeX (see `md()` in `app.py`).
 - DeepSeek JSON mode can return blank content; validate and retry.
-- DeepSeek tool calling and Finnhub's free tier are not yet verified (Tasks 1 and 2).
+- DeepSeek tool calling is verified with thinking off (`spikes/RESULTS.md`). Finnhub is not (Task 2).
+- Evidence rule for Task 7: every cited ID must exist, and at least one must belong to the recommended ticker. Comparing against other tickers is allowed.

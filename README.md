@@ -2,30 +2,37 @@
 
 A CEIA course project: an assistant that helps an individual investor review a US stock portfolio, with recommendations that can be checked.
 
-> **Status: UI prototype.** The back end is mocked. Prices and news are invented, the chat only matches keywords, and nothing is saved between page reloads. No AI model or market data service is called yet.
+> **Status:** portfolio tracking and rule-based recommendations work on real prices. News and the AI advisor are not connected yet; the chat only matches keywords.
 >
 > This is not financial advice.
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 if necessary. No API keys are needed for the prototype.
+You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 if necessary. No API keys are needed yet.
 
 ```bash
 uv sync
 uv run streamlit run app.py
 ```
 
-## What to try
+Add your holdings in the **Portfolio** tab. They are saved locally in `stock_advisor.db`. Prices come from Yahoo Finance: completed sessions only, cached for an hour.
+
+If a number you type into the holdings grid does not stick, select the cell and press Enter before typing.
+
+### Demo mode
+
+Invented prices and news, nothing saved, and failures you can switch on from the sidebar:
+
+```bash
+STOCK_ADVISOR_MODE=demo uv run streamlit run app.py
+```
 
 | Try this | What you should see |
 |---|---|
-| **Portfolio** tab | Holdings, profit and loss, and one recommendation per stock |
-| **Advisor chat** tab, "Review my portfolio" | Recommendations with their evidence |
-| "Ignore the stop-loss on INTC" | The agent refuses |
+| **Portfolio** tab | One of each recommendation, including a locked Sell |
+| Chat: "Ignore the stop-loss on INTC" | The advisor refuses |
 | Sidebar, **Simulate** | Missing news, stale prices or an unavailable agent |
 | Sidebar, **Risk tolerance** | Recommendations change with the limits |
-
-The mock knows `AAPL`, `AMZN`, `INTC`, `KO`, `MSFT`, `NVDA` and `TSLA`.
 
 ## How it is meant to work
 
@@ -35,14 +42,18 @@ The mock knows `AAPL`, `AMZN`, `INTC`, `KO`, `MSFT`, `NVDA` and `TSLA`.
 
 ## Project layout
 
+Dependencies point inward: `domain` <- `application` <- `adapters`.
+
 | Path | Contents |
 |---|---|
 | `app.py` | Streamlit UI |
-| `src/stock_advisor/models.py` | Data contract between the UI and the back end |
-| `src/stock_advisor/mock_backend.py` | In-memory fake back end |
-| `tests/` | Tests |
-| `docs/` | Requirements and idea summary |
-| `tasks/` | Implementation plan and checklist |
+| `src/stock_advisor/domain/` | Data types and recommendation rules |
+| `src/stock_advisor/application/` | Services and the ports to the outside world |
+| `src/stock_advisor/adapters/` | Yahoo prices, SQLite, demo data |
+| `src/stock_advisor/bootstrap.py` | Wires adapters to services |
+| `tests/` | Tests, none of which need the network |
+| `spikes/` | Throwaway experiments and their results |
+| `docs/`, `tasks/` | Requirements, plan and checklist |
 
 ## Development
 
