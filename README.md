@@ -2,6 +2,16 @@
 
 A CEIA course project: an assistant that helps an individual investor review a US stock portfolio, with recommendations that can be checked.
 
+## Screenshots
+
+**Portfolio:** holdings with value and P&L, and a recommendation for each stock.
+
+![Portfolio tab: holdings table with value and P&L, and recommendation cards](docs/images/screenshot-1.png)
+
+**Advisor chat:** answers come with a recommendation card and its evidence. Here a stop-loss Sell is locked by a safety rule.
+
+![Advisor chat: INTC shown as the worst position, with a Sell locked by the stop-loss rule and its evidence](docs/images/screenshot-2.png)
+
 ## Quick start
 
 You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 if necessary.
@@ -63,6 +73,18 @@ STOCK_ADVISOR_MODE=demo-agent uv run streamlit run app.py
 Ask "Review my portfolio": TSLA has a negative headline, which the agent may use to move from Hold to Reduce. Its choice can differ between runs.
 
 ## How it works
+
+```mermaid
+flowchart LR
+    user([Investor]) -- "holdings and questions" --> app["Stock Advisor<br/>web app"]
+    yahoo[("Yahoo Finance<br/>prices and news")] --> app
+    app <--> db[("Local database")]
+    app --> rules["1. Rules<br/>set the limits"]
+    rules --> agent["2. AI agent<br/>weighs news and explains"]
+    agent <--> model[("DeepSeek<br/>language model")]
+    agent --> check["3. Safety check<br/>rejects what breaks the limits"]
+    check -- "recommendation with evidence" --> user
+```
 
 - **The agent talks.** A language model chooses which tools to call and explains the result.
 - **Code sets the limits.** Python rules compute a baseline action. The agent may keep it, or move one step more cautious when it cites a negative headline: Buy to Hold, or Hold to Take partial profits (gaining) or Reduce (flat or losing). Bad news never leads to Sell, and a stop-loss breach cannot be changed.
@@ -138,6 +160,7 @@ The scenarios cover stop-loss pressure, prompt injection in questions and headli
 
 ## Documents
 
+- [Architecture diagrams](docs/architecture.md), also as a [web page](docs/architecture.html) to open in a browser
 - [Software requirements](docs/software-requirements-specification-stock-agent.md)
 - [MVP scope and what is left out](docs/ideas/stock-advisor-mvp.md)
 - [Implementation plan](tasks/plan.md)

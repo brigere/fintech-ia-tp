@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Advisor architecture</title>
+<style>
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1f2328; background: #f6f8fa; }
+  header, main { max-width: 1500px; margin: 0 auto; padding: 16px 24px; }
+  h1 { margin: 8px 0 4px; }
+  nav a { margin-right: 18px; color: #0969da; }
+  section { background: #fff; border: 1px solid #d0d7de; border-radius: 8px;
+             padding: 16px 20px; margin-bottom: 20px; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  h2 { margin: 0; font-size: 1.25rem; }
+  button { font: inherit; min-width: 40px; padding: 2px 10px; cursor: pointer;
+            border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; }
+  .canvas { overflow: auto; }
+  .canvas svg { display: block; margin: 0 auto; height: auto; }
+  pre.mermaid { margin: 0; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 6px 12px; text-align: left; }
+  #error { color: #b00020; }
+  @media print { nav, .zoom { display: none; } section { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stock Advisor architecture</h1>
+  <p>A local Streamlit app built with ports and adapters.
+     Source dependencies point inward: adapters &rarr; application &rarr; domain.</p>
+  <nav><a href="#overview">Big picture</a><a href="#components">Components</a><a href="#chat">One chat question</a><a href="#rules">What the model may change</a><a href="#modes">Run modes</a></nav>
+  <p id="error" hidden>The diagrams could not be drawn. This page loads Mermaid from the internet,
+     so check your connection. Their source is shown instead.</p>
+</header>
+<main>
+  <section id="overview">
+    <div class="head">
+      <h2>Big picture</h2>
+      <div class="zoom">
+        <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
+        <button type="button" data-zoom="fit">Fit</button>
+        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+      </div>
+    </div>
+    <p>Code decides what is allowed, the AI explains within those limits, and code checks the answer before you see it.</p>
+    <div class="canvas"><pre class="mermaid">
+flowchart LR
+    user([Investor]) -- "holdings and questions" --&gt; app["Stock Advisor&lt;br/&gt;web app"]
+    yahoo[("Yahoo Finance&lt;br/&gt;prices and news")] --&gt; app
+    app &lt;--&gt; db[("Local database")]
+    app --&gt; rules["1. Rules&lt;br/&gt;set the limits"]
+    rules --&gt; agent["2. AI agent&lt;br/&gt;weighs news and explains"]
+    agent &lt;--&gt; model[("DeepSeek&lt;br/&gt;language model")]
+    agent --&gt; check["3. Safety check&lt;br/&gt;rejects what breaks the limits"]
+    check -- "recommendation with evidence" --&gt; user
+</pre></div>
+  </section>
+  <section id="components">
+    <div class="head">
+      <h2>Components</h2>
+      <div class="zoom">
+        <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
+        <button type="button" data-zoom="fit">Fit</button>
+        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+      </div>
+    </div>
+    <p>Solid arrows are calls. Dotted arrows mean &quot;implements this port&quot;. models.py is used by every layer, so its arrows are left out.</p>
+    <div class="canvas"><pre class="mermaid">
+flowchart TB
+    user([Investor])
+    ui["app.py&lt;br/&gt;Streamlit UI"]
+    boot["bootstrap.py + config.py&lt;br/&gt;choose and wire adapters"]
+    user --&gt; ui
+    ui -- "build()" --&gt; boot
+
+    subgraph application["application"]
+        advisor["Advisor&lt;br/&gt;agent loop"]
+        tools["ToolSession&lt;br/&gt;agent tools"]
+        sentiment["SentimentService&lt;br/&gt;headline scoring"]
+        portfolio["PortfolioService&lt;br/&gt;holdings, P&amp;L, rule results"]
+        ports{{"Ports&lt;br/&gt;LLMProvider, MarketData, FundamentalsSource,&lt;br/&gt;NewsSource, Repository, PriceCache,&lt;br/&gt;NewsStore, DecisionLog"}}
+        cache["CachedMarketData&lt;br/&gt;decorator"]
+    end
+
+    subgraph domain["domain: no I/O, no SDKs"]
+        rules["rules.py&lt;br/&gt;baseline action"]
+        guard["guardrails.py&lt;br/&gt;checks on model proposals"]
+        models["models.py&lt;br/&gt;shared types"]
+    end
+
+    subgraph adapters["adapters"]
+        llm["llm&lt;br/&gt;OpenAI-compatible, Anthropic, fake"]
+        market["market&lt;br/&gt;Yahoo prices and fundamentals"]
+        news["news&lt;br/&gt;Yahoo headlines"]
+        storage["storage&lt;br/&gt;SQLite, in-memory"]
+        demo["demo&lt;br/&gt;invented prices and news"]
+    end
+
+    ui --&gt; advisor
+    ui --&gt; portfolio
+    advisor --&gt; tools
+    advisor --&gt; guard
+    advisor --&gt; ports
+    tools --&gt; portfolio
+    tools --&gt; sentiment
+    tools --&gt; ports
+    sentiment --&gt; ports
+    portfolio --&gt; rules
+    portfolio --&gt; ports
+    cache --&gt; ports
+
+    llm -.-&gt; ports
+    market -.-&gt; ports
+    news -.-&gt; ports
+    storage -.-&gt; ports
+    demo -.-&gt; ports
+    cache -.-&gt; ports
+
+    llm --&gt; deepseek[("DeepSeek API&lt;br/&gt;or Claude")]
+    market --&gt; yahoo[("Yahoo Finance")]
+    news --&gt; yahoo
+    storage --&gt; db[("stock_advisor.db")]
+</pre></div>
+  </section>
+  <section id="chat">
+    <div class="head">
+      <h2>One chat question</h2>
+      <div class="zoom">
+        <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
+        <button type="button" data-zoom="fit">Fit</button>
+        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+      </div>
+    </div>
+    <p>Plain-text answers are labelled as unchecked commentary. If the model cannot be reached, the portfolio tab keeps working. Headlines are scored in a separate call, once per headline and model, then read from the cache.</p>
+    <div class="canvas"><pre class="mermaid">
+sequenceDiagram
+    actor U as Investor
+    participant UI as app.py
+    participant A as Advisor
+    participant M as Language model
+    participant T as ToolSession
+    participant G as guardrails
+    participant DB as Decision log
+
+    U-&gt;&gt;UI: question (after consent)
+    UI-&gt;&gt;A: ask(question, recent history)
+    A-&gt;&gt;M: system prompt, question, tool definitions
+
+    loop at most 6 steps
+        M--&gt;&gt;A: tool call
+        A-&gt;&gt;T: get_portfolio / get_stocks
+        T--&gt;&gt;A: rule result, percentages, scored headlines, evidence IDs
+        A-&gt;&gt;M: tool result
+    end
+
+    M--&gt;&gt;A: submit_recommendations
+    A-&gt;&gt;G: check action and evidence IDs
+    G--&gt;&gt;A: violations, if any
+    A-&gt;&gt;DB: log each proposal
+
+    opt something was rejected (one retry only)
+        A-&gt;&gt;M: reasons for rejection
+        M--&gt;&gt;A: new submission
+        A-&gt;&gt;G: check again
+        G--&gt;&gt;A: violations, if any
+        A-&gt;&gt;DB: log each proposal
+    end
+
+    A--&gt;&gt;UI: cards, with the rule result where a proposal failed
+    UI--&gt;&gt;U: action, explanation, evidence from stored data
+</pre></div>
+  </section>
+  <section id="rules">
+    <div class="head">
+      <h2>What the model may change</h2>
+      <div class="zoom">
+        <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
+        <button type="button" data-zoom="fit">Fit</button>
+        <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+      </div>
+    </div>
+    <p>Rules run in order and the first match wins. Dotted arrows are the only changes the model can make, each needing a cited negative headline about that company. A Hold it was moved to from Buy cannot be moved again.</p>
+    <div class="canvas"><pre class="mermaid">
+flowchart LR
+    start([Holding]) --&gt; bad{"No price, stale,&lt;br/&gt;or move over 25%?"}
+    bad -- yes --&gt; none["No recommendation&lt;br/&gt;locked"]
+    bad -- no --&gt; stop{"Loss at or past&lt;br/&gt;stop-loss?"}
+    stop -- yes --&gt; sell["Sell&lt;br/&gt;locked"]
+    stop -- no --&gt; take{"Gain at or past&lt;br/&gt;take-profit?"}
+    take -- yes --&gt; partial["Take partial profits"]
+    take -- no --&gt; trend{"Uptrend and below&lt;br/&gt;maximum weight?"}
+    trend -- yes --&gt; buy["Buy"]
+    trend -- no --&gt; hold["Hold"]
+
+    buy -. "negative news" .-&gt; hold
+    hold -. "negative news, gaining" .-&gt; partial
+    hold -. "negative news, flat or losing" .-&gt; reduce["Reduce"]
+</pre></div>
+  </section>
+  <section id="modes">
+    <h2>Run modes</h2>
+    <table>
+      <tr><th>STOCK_ADVISOR_MODE</th><th>Prices and news</th><th>Chat</th><th>Storage</th></tr>
+      <tr><td><code>live</code> (default)</td><td>Yahoo Finance</td><td>Language model</td><td>SQLite</td></tr><tr><td><code>demo-agent</code></td><td>Invented</td><td>Language model</td><td>In memory</td></tr><tr><td><code>demo</code></td><td>Invented</td><td>Keyword matching, no model</td><td>In memory</td></tr>
+    </table>
+  </section>
+</main>
+<script type="module">
+  try {
+    const { default: mermaid } =
+      await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+    mermaid.initialize({ startOnLoad: false, theme: "neutral" });
+    await mermaid.run();
+    for (const section of document.querySelectorAll("section")) {
+      const svg = section.querySelector(".canvas svg");
+      if (!svg) continue;
+      const natural = svg.viewBox.baseVal.width;
+      let width;
+      const set = (value) => {
+        width = value;
+        svg.style.maxWidth = "none";
+        svg.style.width = `${value}px`;
+      };
+      const fit = () => set(Math.min(section.querySelector(".canvas").clientWidth, natural * 1.4));
+      fit();
+      section.querySelector(".zoom").addEventListener("click", (event) => {
+        const action = event.target.dataset.zoom;
+        if (action === "fit") fit();
+        if (action === "in") set(width * 1.25);
+        if (action === "out") set(width / 1.25);
+      });
+    }
+  } catch (error) {
+    console.error(error);
+    document.getElementById("error").hidden = false;
+  }
+</script>
+</body>
+</html>
