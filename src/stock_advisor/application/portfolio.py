@@ -6,16 +6,18 @@ from datetime import date
 
 from ..domain.guardrails import news_step
 from ..domain.models import (
+    Allocation,
     Evidence,
     Headline,
     Lot,
     PortfolioView,
     Position,
+    PriceChart,
     PriceHistory,
     Profile,
     Recommendation,
 )
-from ..domain.rules import RuleInput, evaluate, sma
+from ..domain.rules import LIMITS, RuleInput, evaluate, sma, sma_series
 from .ports import DataUnavailable, MarketData, NewsSource, Repository
 
 US_TICKER = re.compile(r"^[A-Z]{1,5}(-[A-Z])?$")
@@ -112,6 +114,31 @@ class PortfolioService:
 
     def view(self) -> PortfolioView:
         return self._valued()[0]
+
+    def allocation(self) -> Allocation:
+        weights = {p.ticker: p.weight_pct for p in self.view().positions
+                   if p.weight_pct is not None}
+        ordered = dict(sorted(weights.items(), key=lambda item: -item[1]))
+        limit = LIMITS[self.profile().risk].max_weight_pct
+        return Allocation(weights=ordered, max_weight_pct=limit)
+
+    def chart(self, ticker: str, sessions: int = 252) -> PriceChart | None:
+        """The last `sessions` days, with averages computed over all the history we have."""
+        lots = [lot for lot in self.lots() if lot.ticker == ticker]
+        history = self._history(ticker) if lots else None
+        if history is None:
+            return None
+        closes = [bar.close for bar in history.bars]
+        cost = sum(lot.quantity * lot.entry_price for lot in lots)
+        return PriceChart(
+            ticker=ticker,
+            days=[bar.day for bar in history.bars][-sessions:],
+            closes=closes[-sessions:],
+            sma50=sma_series(closes, 50)[-sessions:],
+            sma200=sma_series(closes, 200)[-sessions:],
+            average_cost=cost / sum(lot.quantity for lot in lots),
+            refresh_failed=history.refresh_failed,
+        )
 
     def recommendations(self, tickers: set[str] | None = None) -> list[Recommendation]:
         view, histories = self._valued()

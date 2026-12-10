@@ -32,3 +32,9 @@ Details in `tasks/plan.md`.
 - [x] 11. Evaluation set
 - [x] 12. README and defense notes
 - [ ] Checkpoint 3: complete
+
+## Phase 4: Charts
+- [x] 13. Chart data
+- [x] 14. Two years of prices
+- [x] 15. Charts in the Portfolio tab
+- [ ] Checkpoint 4: human review

@@ -25,7 +25,7 @@ Solid arrows are calls. Dotted arrows mean "implements this port".
 ```mermaid
 flowchart TB
     user([Investor])
-    ui["app.py<br/>Streamlit UI"]
+    ui["app.py + charts.py<br/>Streamlit UI"]
     boot["bootstrap.py + config.py<br/>choose and wire adapters"]
     user --> ui
     ui -- "build()" --> boot

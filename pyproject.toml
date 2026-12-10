@@ -9,6 +9,7 @@ dependencies = [
     "openai>=3.66.0",
     "python-dotenv>=1.2.4",
     "anthropic>=2.18.0",
+    "altair>=5",  # charts; Streamlit installs it too
 ]
 
 [dependency-groups]

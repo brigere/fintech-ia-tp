@@ -318,6 +318,57 @@ This checkpoint gates the agent and news work (Tasks 6a onward). Tasks 2a to 5 n
 ### Checkpoint 3: Complete
 - [ ] All acceptance criteria met and demo rehearsed
 
+### Phase 4: Extension (charts)
+
+Idea: show what the rules see. The rule cards say "price below its 50-day average" or "weight above the maximum"; a chart lets the user check that at a glance. Charts are drawn only from stored data, so they are not new claims by the model, and nothing new goes to the model.
+
+Decisions made:
+- **Altair** (already installed with Streamlit) for both charts, so the allocation chart can draw the maximum-weight line. It is declared in `pyproject.toml` because the UI imports it directly. No other new dependency.
+- **One price chart at a time**, picked with a selector, next to an allocation chart. Five charts at once would bury the table and cards.
+- **Moving averages are computed in `domain/rules.py`** with the same function the rules use, so the chart cannot disagree with the rule card.
+- The chart may show the average cost line. It is drawn locally and never sent to the model.
+- Colors and labels follow the `dataviz` guidance (readable without color alone).
+
+#### Task 13: Chart data
+**Description:** A pure function for a moving-average series, a `PriceChart` type, and service methods that return what the charts need, so the UI only draws.
+**Acceptance criteria:**
+- [x] The last value of each moving-average series equals what the rules use (`sma`); points before the window fills are empty, not zero
+- [x] `PortfolioService.chart(ticker)` returns dates, closes, both averages and the average cost, or nothing when there is no price
+- [x] The allocation data sums to 100% and carries the maximum weight for the current risk profile
+**Verification:** `uv run pytest tests/test_charts.py`
+**Dependencies:** None
+**Files:** `domain/rules.py`, `domain/models.py`, `application/portfolio.py`, `tests/test_charts.py`
+**Scope:** S
+
+#### Task 14: Two years of prices
+**Description:** Only one year of bars is fetched, so the 200-day average exists for about 52 of the 252 charted days. Fetch two years and chart the last twelve months, so both lines span the chart. Demo data gets the same length.
+**Acceptance criteria:**
+- [x] For a real ticker the 200-day average is defined on every charted day
+- [x] Rule results and their tests are unchanged
+- [x] Prices already cached from the one-year fetch still load
+**Verification:** `uv run pytest`; one live fetch, compare the last close with Yahoo.
+**Dependencies:** None (do before 15 for the best result; 15 still works without it)
+**Files:** `adapters/market/yahoo.py`, `adapters/demo/__init__.py`, `tests/test_market.py`
+**Scope:** XS
+
+#### Task 15: Charts in the Portfolio tab
+**Description:** Under the table: an allocation bar chart (sorted, with the maximum weight marked and bars over it highlighted) and a price chart for the selected holding (close, 50-day, 200-day, average cost).
+**Acceptance criteria:**
+- [x] Both charts render in every demo scenario, with no holdings, and for a holding with no price (a message instead of an error)
+- [x] The weights and prices drawn are the ones shown in the table and on the cards
+- [x] The README mentions the charts
+**Verification:** `uv run pytest tests/test_ui_smoke.py`; look at it in a browser in demo mode (INTC below both averages, AAPL above) and live.
+**Dependencies:** 13 (14 recommended)
+**Files:** `app.py`, `charts.py`, `pyproject.toml`, `tests/test_chart_specs.py`, `tests/test_ui_smoke.py`, `README.md`
+**Scope:** S
+
+### Checkpoint 4: Charts
+- [x] Tests pass, lint clean
+- [ ] Charts match the cards on three holdings with different outcomes
+- [ ] Human review
+
+Risks: a chart that disagrees with a rule card would undermine both, hence the shared function in Task 13. Altair upgrades could change the look; the chart code is one small function.
+
 ## Schedule
 Rough estimates in working days:
 

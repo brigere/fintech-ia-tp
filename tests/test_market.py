@@ -77,3 +77,33 @@ def test_todays_bar_counts_only_after_the_close(hour, expected_last):
     now = datetime(2026, 12, 8, hour, 0, tzinfo=ZoneInfo("America/New_York"))
     bars = [bar(date(2026, 12, 7)), bar(date(2026, 12, 8))]
     assert completed_sessions(bars, now)[-1].day == date(2026, 12, expected_last)
+
+
+def test_enough_history_is_fetched_to_fill_the_200_day_line_over_a_year(monkeypatch):
+    import pandas
+
+    from stock_advisor.adapters.market import yahoo
+
+    asked = {}
+
+    class Ticker:
+        def __init__(self, symbol):
+            pass
+
+        def history(self, period, auto_adjust):
+            asked["period"] = period
+            index = pandas.to_datetime(["2026-12-07"])
+            return pandas.DataFrame(
+                {"Open": [1.0], "High": [1.0], "Low": [1.0], "Close": [1.0], "Volume": [1.0]},
+                index=index)
+
+    monkeypatch.setattr(yahoo.yfinance, "Ticker", Ticker)
+    monkeypatch.setattr(yahoo, "completed_sessions", lambda bars, now: bars)
+    yahoo.YahooMarket().history("KO")
+    assert asked["period"] == "2y"
+
+
+def test_demo_prices_cover_a_year_of_charted_days_and_the_200_day_window():
+    from stock_advisor.adapters.demo import DemoControls, DemoMarket
+
+    assert len(DemoMarket(DemoControls()).history("KO").bars) >= 252 + 199

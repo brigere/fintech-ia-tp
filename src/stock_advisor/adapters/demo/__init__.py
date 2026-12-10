@@ -6,7 +6,7 @@ from ...application.ports import DataUnavailable
 from ...domain.models import Bar, Headline, Lot, PriceHistory
 
 SCENARIOS = ["Normal", "News unavailable", "Prices stale", "Agent unavailable"]
-SESSIONS = 252
+SESSIONS = 460  # a charted year plus the 200-day window
 
 # ticker: (last price, trend)
 MARKET = {

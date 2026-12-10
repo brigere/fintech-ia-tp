@@ -47,6 +47,13 @@ def sma(closes: list[float], window: int) -> float | None:
     return sum(closes[-window:]) / window
 
 
+def sma_series(closes: list[float], window: int) -> list[float | None]:
+    """The average at every day, empty until `window` closes exist."""
+    series: list[float | None] = [None] * min(window - 1, len(closes))
+    series += [sma(closes[: i + 1], window) for i in range(window - 1, len(closes))]
+    return series
+
+
 def _reaches_stop(facts: RuleInput, limits: Limits) -> bool:
     # Rounding keeps a loss of exactly the limit from slipping through on float error.
     return facts.pnl_pct is not None and round(facts.pnl_pct, 6) <= -limits.stop_loss_pct

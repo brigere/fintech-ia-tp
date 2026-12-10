@@ -22,7 +22,7 @@ cp .env.example .env    # then add your DeepSeek API key
 uv run streamlit run app.py
 ```
 
-Add your holdings in the **Portfolio** tab, then ask in **Advisor chat**. Without a key everything except the chat still works.
+Add your holdings in the **Portfolio** tab, where charts show your allocation against the weight limit and each stock's price with its 50- and 200-day averages, then ask in **Advisor chat**. Without a key everything except the chat still works.
 
 Holdings are saved locally in `stock_advisor.db`. Prices and news come from Yahoo Finance: completed sessions only, prices cached for an hour, news from the last 7 days.
 
@@ -124,6 +124,7 @@ Dependencies point inward: `domain` <- `application` <- `adapters`.
 | `src/stock_advisor/application/` | Services and the ports to the outside world |
 | `src/stock_advisor/adapters/` | Model providers, Yahoo prices and news, SQLite, demo data |
 | `src/stock_advisor/bootstrap.py` | Wires adapters to services |
+| `src/stock_advisor/charts.py` | Altair charts; they draw stored figures only |
 | `tests/` | Tests, none of which need the network |
 | `evals/` | Scenarios run against a real model, and the report |
 | `spikes/` | Throwaway experiments and their results |

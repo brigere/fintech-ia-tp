@@ -109,6 +109,23 @@ class PortfolioView(BaseModel):
     warnings: list[str] = []
 
 
+class PriceChart(BaseModel):
+    """What one price chart draws. The lists are aligned, oldest first."""
+
+    ticker: str
+    days: list[date]
+    closes: list[float]
+    sma50: list[float | None]  # None until 50 closes exist
+    sma200: list[float | None]
+    average_cost: float
+    refresh_failed: bool = False  # prices come from cache because fetching failed
+
+
+class Allocation(BaseModel):
+    weights: dict[str, float]  # ticker -> % of the priced portfolio, largest first
+    max_weight_pct: float  # the limit for the investor's risk profile
+
+
 class Evidence(BaseModel):
     id: str
     label: str

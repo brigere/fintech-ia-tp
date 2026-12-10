@@ -7,7 +7,15 @@ from urllib.parse import quote
 import streamlit as st
 
 from stock_advisor.bootstrap import App, build
-from stock_advisor.domain.models import Action, Profile, Recommendation, Reply, Risk
+from stock_advisor.charts import allocation_chart, price_chart
+from stock_advisor.domain.models import (
+    Action,
+    PriceChart,
+    Profile,
+    Recommendation,
+    Reply,
+    Risk,
+)
 
 COLORS = {
     Action.BUY: "green",
@@ -29,6 +37,15 @@ def history_text(reply: Reply) -> str:
     """What the model is told it said before."""
     calls = ", ".join(f"{r.ticker}: {r.action}" for r in reply.recommendations)
     return f"{reply.text} {calls}".strip()
+
+
+def chart_caption(chart: PriceChart) -> str:
+    parts = [f"Last close ${chart.closes[-1]:,.2f}"]
+    for label, values in (("50-day", chart.sma50), ("200-day", chart.sma200)):
+        if values[-1] is not None:
+            parts.append(f"{label} average ${values[-1]:,.2f}")
+    parts.append(f"average cost ${chart.average_cost:,.2f}")
+    return md(", ".join(parts) + ".")
 
 
 def card(rec: Recommendation) -> None:
@@ -127,6 +144,26 @@ with portfolio_tab:
                 "Weight %": st.column_config.NumberColumn(format="%.0f%%"),
             },
         )
+        st.subheader("Charts")
+        left, right = st.columns([2, 3])
+        with left:
+            allocation = portfolio.allocation()
+            if allocation.weights:
+                st.caption(f"Share of portfolio value. The dashed line is the "
+                           f"{allocation.max_weight_pct:.0f}% limit for a {profile.risk.lower()} "
+                           f"profile.")
+                st.altair_chart(allocation_chart(allocation), width="stretch")
+            else:
+                st.caption("No prices, so no allocation chart.")
+        with right:
+            ticker = st.selectbox(
+                "Price chart", [p.ticker for p in view.positions], key="chart_ticker")
+            chart = portfolio.chart(ticker)
+            if chart is None:
+                st.caption(f"No price data for {ticker}, so there is no chart.")
+            else:
+                st.caption(chart_caption(chart))
+                st.altair_chart(price_chart(chart), width="stretch")
         st.subheader("Recommendations")
         columns = st.columns(2)
         for index, recommendation in enumerate(portfolio.recommendations()):

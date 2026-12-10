@@ -22,7 +22,7 @@ class YahooMarket:
     def history(self, ticker: str) -> PriceHistory:
         try:
             # Close is split-adjusted but not dividend-adjusted, so it compares with entry prices.
-            frame = yfinance.Ticker(ticker).history(period="1y", auto_adjust=False)
+            frame = yfinance.Ticker(ticker).history(period="2y", auto_adjust=False)
             bars = [
                 Bar(day=index.date(), open=row.Open, high=row.High, low=row.Low,
                     close=row.Close, volume=row.Volume)

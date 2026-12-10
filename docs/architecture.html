@@ -69,7 +69,7 @@ flowchart LR
     <div class="canvas"><pre class="mermaid">
 flowchart TB
     user([Investor])
-    ui["app.py&lt;br/&gt;Streamlit UI"]
+    ui["app.py + charts.py&lt;br/&gt;Streamlit UI"]
     boot["bootstrap.py + config.py&lt;br/&gt;choose and wire adapters"]
     user --&gt; ui
     ui -- "build()" --&gt; boot
